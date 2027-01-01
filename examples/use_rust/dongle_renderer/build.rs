@@ -8,10 +8,10 @@ const HEIGHT: usize = 24;
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=ships");
-    let ship = if env::var_os("CARGO_FEATURE_RETRO_ROCKET").is_some() {
-        "ships/retro_rocket.txt"
-    } else {
+    let ship = if env::var_os("CARGO_FEATURE_FIGHTER").is_some() {
         "ships/fighter.txt"
+    } else {
+        "ships/retro_rocket.txt"
     };
     let art = fs::read_to_string(ship).unwrap();
     let mut frames = Vec::new();

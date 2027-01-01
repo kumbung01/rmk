@@ -5,8 +5,8 @@ edition = "2024"
 publish = false
 
 [features]
-## Draw a round retro rocket instead of the fighter
-retro_rocket = []
+## Draw a fighter instead of the retro rocket
+fighter = []
 
 [dependencies]
 rmk = { path = "../../../rmk", default-features = false, features = ["display", "split"] }
