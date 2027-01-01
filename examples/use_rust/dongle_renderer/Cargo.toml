@@ -1,0 +1,28 @@
+[package]
+name = "dongle_renderer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+## Draw a fighter instead of the retro rocket
+fighter = []
+
+[dependencies]
+rmk = { path = "../../../rmk", default-features = false, features = ["display", "split"] }
+embedded-graphics = "0.8"
+embassy-time = "0.5"
+display-interface = "0.5"
+embedded-hal-async = "1.0"
+oled_async = "0.2.1"
+
+[dev-dependencies]
+rmk = { path = "../../../rmk", default-features = false, features = ["std", "log"] }
+critical-section = { version = "1.2", features = ["std"] }
+
+[patch."https://github.com/embassy-rs/embassy.git"]
+embassy-nrf = { version = "0.11.0" }
+embassy-time = { version = "0.5.1" }
+embassy-sync = { version = "0.9" }
+embassy-futures = { version = "0.1.2" }
+embassy-executor = { version = "0.10.0" }

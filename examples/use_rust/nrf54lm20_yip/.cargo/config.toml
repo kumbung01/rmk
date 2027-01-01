@@ -1,0 +1,12 @@
+[build]
+target = "thumbv8m.main-none-eabihf"
+
+[target."thumbv8m.main-none-eabihf"]
+# Always disable double buffering when flashing nRF54 in this workspace.
+runner = "probe-rs run --chip nRF54LM20A --probe 1366:1068:001051865026 --no-catch-reset --disable-double-buffering --verify"
+rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]
+
+[env]
+DEFMT_LOG = "off,rmk=info,rmk_yip=info,rmk_nrf54lm20_yip_peripheral=info"
+DEFMT_RTT_BUFFER_SIZE = "4096"
+KEYBOARD_TOML_PATH = { value = "keyboard.toml", relative = true }

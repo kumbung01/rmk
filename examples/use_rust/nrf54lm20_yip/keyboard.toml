@@ -1,0 +1,12 @@
+[rmk]
+debounce_time = 2
+num_split_peripherals = 2
+
+[event.keyboard]
+subs = 3
+
+[event.pointing]
+subs = 3
+
+[event.sleep_state]
+subs = 3
