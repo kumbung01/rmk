@@ -1,10 +1,12 @@
 use std::path::PathBuf;
 use std::{env, fs};
 
-const WIDTH: usize = 40;
+const WIDTH: usize = 64;
+/// Empty columns behind the ship, for its flame.
+const FLAME_ROOM: usize = 24;
 const HEIGHT: usize = 24;
 
-/// Draws every frame of the ship: 32 animation phases for each of the four flame lengths.
+/// Draws every frame of the ship: 32 animation phases for each of the four flame sizes.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=ships");
@@ -15,7 +17,7 @@ fn main() {
     };
     let art = fs::read_to_string(ship).unwrap();
     let mut frames = Vec::new();
-    for thrust in 0..4 {
+    for thrust in 0..4usize {
         for phase in 0..32 {
             // The ship hovers up and down by one pixel.
             let hover = usize::from(phase % 16 >= 8);
@@ -29,7 +31,7 @@ fn main() {
             };
             for (y, line) in art.lines().enumerate() {
                 for (x, pixel) in line.chars().enumerate() {
-                    let (x, y) = (x as i32, (y + hover) as i32);
+                    let (x, y) = ((FLAME_ROOM + x) as i32, (y + hover) as i32);
                     match pixel {
                         '#' => light(x, y),
                         // Three lights that go dark in turn.
@@ -46,13 +48,14 @@ fn main() {
 }
 
 /// Lights a flickering flame by its distance behind the nozzle and its height.
-fn flame(thrust: i32, phase: i32, mut light: impl FnMut(i32, i32)) {
+fn flame(thrust: usize, phase: i32, mut light: impl FnMut(i32, i32)) {
     let flicker = [0, 1, 0, 2, 1, 0, 2, 0][phase as usize % 8];
-    let length = (3 * (thrust + 1) - flicker).max(2);
+    let (length, radius) = [(10, 3.0), (16, 3.8), (21, 4.5), (27, 5.2)][thrust];
+    let length = length - flicker * (thrust as i32 + 2) / 2;
     for x in 0..length {
         let along = f64::from(x) / f64::from(length);
-        let half = 2.3 * (1.0 - along.powf(1.6));
-        for y in -2i32..=2 {
+        let half = radius * (1.0 - along.powf(1.6));
+        for y in -5i32..=5 {
             let core = f64::from(y.abs()) <= half * 0.5 && along < 0.6;
             let edge = f64::from(y.abs()) <= half + 0.3 && (x + y + phase) % 2 == 0;
             if core || edge {

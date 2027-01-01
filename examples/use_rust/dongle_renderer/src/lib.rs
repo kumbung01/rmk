@@ -225,8 +225,10 @@ fn number(value: u8, percent: bool, bytes: &mut [u8; 4]) -> &[u8] {
     &bytes[start..]
 }
 
-/// Per frame, the 40 columns of each of the three pages the ship spans.
-const SHIPS: &[u8; 4 * 32 * 3 * 40] = include_bytes!(concat!(env!("OUT_DIR"), "/ships.bin"));
+/// Columns of a ship frame, including the room for its flame.
+const SHIP_WIDTH: usize = 64;
+/// Per frame, the columns of each of the three pages the ship spans.
+const SHIPS: &[u8; 4 * 32 * 3 * SHIP_WIDTH] = include_bytes!(concat!(env!("OUT_DIR"), "/ships.bin"));
 const STARS: [(usize, usize); 10] = [
     (7, 24),
     (38, 33),
@@ -365,11 +367,11 @@ impl DongleRenderer {
                     page.bytes[col - left_edge] |= 1 << (y % 8);
                 }
             }
-            let left = ((self.travel / 1000 + 40) % 172) as i32 - 44;
+            let left = ((self.travel / 1000 + 40) % 196) as i32 - 68;
             let frame = ((self.motion_wpm / 50) * 32 + self.last_tick.unwrap_or(0) % 32) as usize;
             if (4..7).contains(&row) {
-                let start = (frame * 3 + row - 4) * 40;
-                for (col, &bits) in SHIPS[start..start + 40].iter().enumerate() {
+                let start = (frame * 3 + row - 4) * SHIP_WIDTH;
+                for (col, &bits) in SHIPS[start..start + SHIP_WIDTH].iter().enumerate() {
                     let x = (left + col as i32) as usize;
                     if let Some(byte) = page.bytes.get_mut(x.wrapping_sub(left_edge)) {
                         *byte |= bits;

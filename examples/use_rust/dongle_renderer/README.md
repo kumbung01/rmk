@@ -6,7 +6,7 @@ A custom RMK renderer for a split keyboard's dongle with a 128x64 SH1106 OLED.
 
 *Rendered on a PC by this crate's code, one frame every 33 ms.*
 
-The top of the screen shows the held modifiers (Ctrl, Alt, GUI, Shift), the active layer, the battery level of each half, and Caps Lock and Num Lock. The ship speeds up with your typing speed.
+The top of the screen shows the held modifiers (Ctrl, Alt, GUI, Shift), the active layer, the battery level of each half, and Caps Lock and Num Lock. The ship speeds up and its flame grows with your typing speed.
 
 To keep drawing from delaying key reports, the renderer:
 

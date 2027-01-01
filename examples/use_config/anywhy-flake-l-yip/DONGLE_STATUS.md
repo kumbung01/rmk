@@ -6,10 +6,10 @@
 
 | 대상 | 파일 (`examples/use_config/anywhy_flake_l/` 아래) |
 |---|---|
-| 동글 | `yip-0102-9cce06a49-combofix/dongle.uf2` |
+| 동글 | `yip-0102-9cce06a49-bigflame/dongle.uf2` |
 | 왼쪽, 오른쪽 | `yip-0102-9cce06a49-fighter/keyboard-left.uf2`, `keyboard-right.uf2` |
 
-`egu012`에는 양쪽 키보드의 시작 시 클럭 보정을 500 ms에서 125 ms로 줄인 것과(`cal125ms`부터), ACK 시작 신호를 EGU 채널 3에서 2로 옮긴 YIP 변경이 들어 있습니다. 둘 다 양쪽 키보드에만 영향이 있어서, `-pause` 이후 버전을 쓰는 동글은 다시 플래시하지 않아도 됩니다. `batt33`는 배터리 0%를 3.6 V에서 3.3 V로 내린 버전이고, 역시 양쪽 키보드만 바뀝니다. `9cce06a49`는 2027-01-01의 RMK main으로 옮긴 버전으로, gui.rmk.rs에 연결하려면 **동글을 반드시 다시 플래시**해야 합니다. 처음 켤 때 동글에 저장된 키맵은 지워지고 `keyboard.toml`의 키맵으로 돌아갑니다. `yieldonly`는 동글에서 USB 전송 대기를 빼고, 콤보 시간을 30 ms에서 50 ms로 늘린 버전입니다. 이 버전을 처음 켤 때도 저장된 키맵과 설정이 지워집니다. `retro`는 로켓 그림을 레트로 로켓으로 바꾼 버전이고, 동글만 바뀝니다. 전투기로 바꾸려면 `Cargo.toml`의 `dongle_renderer`에 `features = ["fighter"]`를 넣습니다. 미리 빌드해 둔 파일은 `yip-0102-9cce06a49-fighter/dongle.uf2`입니다. `comboroll`은 콤보를 기다리는 동안 앞서 누른 글자 키를 떼도 콤보가 깨지지 않게 한 버전입니다(`rmk/src/keyboard/combo.rs`). `combosetting`은 동작은 같고, `keyboard.toml`의 `keep_on_release`로 켜고 끌 수 있게 한 버전입니다. `combofix`는 탭홀드 키와 겹쳐 칠 때도 콤보가 깨지지 않게 조건을 줄인 버전입니다. 보드에서는 아직 확인하지 않았습니다.
+`egu012`에는 양쪽 키보드의 시작 시 클럭 보정을 500 ms에서 125 ms로 줄인 것과(`cal125ms`부터), ACK 시작 신호를 EGU 채널 3에서 2로 옮긴 YIP 변경이 들어 있습니다. 둘 다 양쪽 키보드에만 영향이 있어서, `-pause` 이후 버전을 쓰는 동글은 다시 플래시하지 않아도 됩니다. `batt33`는 배터리 0%를 3.6 V에서 3.3 V로 내린 버전이고, 역시 양쪽 키보드만 바뀝니다. `9cce06a49`는 2027-01-01의 RMK main으로 옮긴 버전으로, gui.rmk.rs에 연결하려면 **동글을 반드시 다시 플래시**해야 합니다. 처음 켤 때 동글에 저장된 키맵은 지워지고 `keyboard.toml`의 키맵으로 돌아갑니다. `yieldonly`는 동글에서 USB 전송 대기를 빼고, 콤보 시간을 30 ms에서 50 ms로 늘린 버전입니다. 이 버전을 처음 켤 때도 저장된 키맵과 설정이 지워집니다. `retro`는 로켓 그림을 레트로 로켓으로 바꾼 버전이고, 동글만 바뀝니다. 전투기로 바꾸려면 `Cargo.toml`의 `dongle_renderer`에 `features = ["fighter"]`를 넣습니다. 미리 빌드해 둔 파일은 `yip-0102-9cce06a49-bigflame-fighter/dongle.uf2`입니다. `comboroll`은 콤보를 기다리는 동안 앞서 누른 글자 키를 떼도 콤보가 깨지지 않게 한 버전입니다(`rmk/src/keyboard/combo.rs`). `combosetting`은 동작은 같고, `keyboard.toml`의 `keep_on_release`로 켜고 끌 수 있게 한 버전입니다. `combofix`는 탭홀드 키와 겹쳐 칠 때도 콤보가 깨지지 않게 조건을 줄인 버전입니다. `bigflame`은 로켓 화염을 모든 단계에서 키운 버전입니다. 보드에서는 아직 확인하지 않았습니다.
 
 **이 동글 펌웨어는 아직 실제 동글과 OLED에서 확인하지 않았습니다.**
 
