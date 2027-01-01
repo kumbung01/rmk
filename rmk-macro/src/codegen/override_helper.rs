@@ -9,6 +9,7 @@ pub enum Overwritten {
     ChipConfig,
     ChipInit,
     Entry,
+    Split,
     /// `#[Override(bind_interrupt)]` — the form the stm32h7 example documents. Selected by
     /// `bind_interrupt.rs` through this shared matcher; the legacy bare `#[bind_interrupt]`
     /// marker is also still accepted there for backward compatibility.
@@ -51,6 +52,20 @@ pub(crate) fn find_overwritten(item_fn: &ItemFn) -> Option<darling::Result<Overw
     Some(Overwritten::from_meta(&marker.meta))
 }
 
+/// Body of the board's split initialization hook, which supplies `split_task`.
+pub(crate) fn split_override(item_mod: &ItemMod) -> Option<TokenStream2> {
+    item_mod.content.as_ref()?.1.iter().find_map(|item| {
+        if let syn::Item::Fn(item_fn) = item
+            && let Some(Ok(Overwritten::Split)) = find_overwritten(item_fn)
+        {
+            let statements = &item_fn.block.stmts;
+            Some(quote::quote! { #(#statements)* })
+        } else {
+            None
+        }
+    })
+}
+
 /// Validate every `#[Overwritten(...)]` attribute in the module.
 ///
 /// Returns darling's diagnostics rendered as `compile_error!` tokens, or
@@ -81,6 +96,20 @@ mod tests {
 
     fn parse_fn(src: &str) -> ItemFn {
         syn::parse_str(src).expect("test fn should parse")
+    }
+
+    #[test]
+    fn split_hook_respects_cfg_gating() {
+        let active = syn::parse_quote! { mod keyboard { #[Override(split)] fn init() { let split_task = yip_init(); } } };
+        assert!(
+            split_override(&active)
+                .unwrap()
+                .to_string()
+                .contains("yip_init")
+        );
+        let disabled =
+            syn::parse_quote! { mod keyboard { #[cfg(any())] #[Override(split)] fn init() {} } };
+        assert!(split_override(&disabled).is_none());
     }
 
     #[test]

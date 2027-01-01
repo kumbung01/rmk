@@ -8,6 +8,7 @@ use syn::ItemMod;
 use super::override_helper::Overwritten;
 use crate::codegen::chip::flash::expand_dfu_interface;
 use crate::codegen::feature::{get_rmk_features, is_feature_enabled};
+use crate::codegen::matrix::expand_matrix_task;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn expand_rmk_entry(
@@ -41,9 +42,11 @@ pub(crate) fn expand_rmk_entry(
         processors,
         registered_processors,
         watchdog_task,
+        super::override_helper::split_override(item_mod).is_some(),
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn rmk_entry_select(
     hardware: &Hardware,
     host: &Host,
@@ -52,6 +55,7 @@ pub(crate) fn rmk_entry_select(
     processors: Vec<TokenStream2>,
     registered_processors: Vec<TokenStream2>,
     watchdog_task: Option<TokenStream2>,
+    split_override: bool,
 ) -> TokenStream2 {
     let auto_mouse_layer_enabled = !behavior.auto_mouse_layer.is_empty();
     let auto_mouse_layer_prelude = auto_mouse_layer_enabled.then(|| {
@@ -61,15 +65,16 @@ pub(crate) fn rmk_entry_select(
     });
     let devices_task = {
         let mut devs = devices.clone();
-        devs.push(quote! {matrix});
         if hardware.storage.is_some() {
             devs.push(quote! {storage});
         }
-        quote! {
-            ::rmk::run_all! (
-                #(#devs),*
-            )
-        }
+        (!devs.is_empty()).then(|| {
+            quote! {
+                ::rmk::run_all! (
+                    #(#devs),*
+                )
+            }
+        })
     };
     let mut processors = processors;
     if auto_mouse_layer_enabled {
@@ -85,6 +90,21 @@ pub(crate) fn rmk_entry_select(
 
     let board = &hardware.board;
     let communication = &hardware.communication;
+    let (matrix, row_offset, col_offset) = match board {
+        BoardConfig::UniBody(unibody) => (&unibody.matrix, 0, 0),
+        BoardConfig::Split(split) => (
+            &split.central.matrix,
+            split.central.row_offset,
+            split.central.col_offset,
+        ),
+    };
+    let matrix_task = expand_matrix_task(
+        &hardware.chip,
+        matrix,
+        row_offset,
+        col_offset,
+        is_feature_enabled(&get_rmk_features(), "async_matrix"),
+    );
     // A BLE split central's transport takes one matrix region per peripheral.
     let split_peripheral_matrices = match board {
         BoardConfig::Split(split) if matches!(split.connection, SplitConnection::Ble) => {
@@ -132,14 +152,18 @@ pub(crate) fn rmk_entry_select(
     let entry = match board {
         BoardConfig::Split(split_config) => {
             let keyboard_task = quote! {
-                keyboard.run(),
+                keyboard.run()
             };
-            let mut tasks = vec![devices_task, keyboard_task];
+            let mut tasks: Vec<_> = devices_task.into_iter().collect();
+            tasks.push(keyboard_task);
             tasks.extend(registered_processors);
             tasks.extend(transport_tasks);
             tasks.extend(watchdog_task);
             tasks.extend(processors_task);
             match split_config.connection {
+                _ if split_override => {
+                    tasks.push(quote! { ::rmk::split::require_split_task(split_task) });
+                }
                 SplitConnection::Ble => {}
                 SplitConnection::Serial => {
                     let central_serials = split_config
@@ -195,12 +219,14 @@ pub(crate) fn rmk_entry_select(
             }
             let joined = join_all_tasks(tasks);
             quote! {
+                #matrix_task
                 #transport_prelude
                 #auto_mouse_layer_prelude
                 #joined
             }
         }
         BoardConfig::UniBody(_) => rmk_entry_unibody(
+            matrix_task,
             transport_prelude,
             auto_mouse_layer_prelude,
             transport_tasks,
@@ -219,10 +245,11 @@ pub(crate) fn rmk_entry_select(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn rmk_entry_unibody(
+    matrix_task: TokenStream2,
     transport_prelude: TokenStream2,
     auto_mouse_layer_prelude: Option<TokenStream2>,
     transport_tasks: Vec<TokenStream2>,
-    devices_task: TokenStream2,
+    devices_task: Option<TokenStream2>,
     processors_task: Option<TokenStream2>,
     registered_processors: Vec<TokenStream2>,
     watchdog_task: Option<TokenStream2>,
@@ -231,13 +258,15 @@ pub(crate) fn rmk_entry_unibody(
         keyboard.run()
     };
 
-    let mut tasks = vec![devices_task, keyboard_task];
+    let mut tasks: Vec<_> = devices_task.into_iter().collect();
+    tasks.push(keyboard_task);
     tasks.extend(processors_task);
     tasks.extend(registered_processors);
     tasks.extend(transport_tasks);
     tasks.extend(watchdog_task);
     let joined = join_all_tasks(tasks);
     quote! {
+        #matrix_task
         #transport_prelude
         #auto_mouse_layer_prelude
         #joined
@@ -352,6 +381,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn split_override_runs_supplied_task_without_uart_configuration() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../examples/use_config/rp2040_split/keyboard.toml");
+        let config = KeyboardTomlConfig::new_from_toml_path(&path);
+        let mut hardware = config.hardware().unwrap();
+        let BoardConfig::Split(split) = &mut hardware.board else {
+            panic!("split fixture");
+        };
+        split.central.serial = None;
+        for peripheral in &mut split.peripheral {
+            peripheral.serial = None;
+        }
+        let module = syn::parse_quote! {
+            mod keyboard {
+                #[Override(split)]
+                fn split_init() { let split_task = yip_init(); }
+            }
+        };
+        let entry = expand_rmk_entry(
+            &hardware,
+            &config.host(),
+            &config.behavior().unwrap(),
+            &module,
+            vec![],
+            vec![],
+            vec![],
+            None,
+        )
+        .to_string();
+        assert!(entry.contains("require_split_task (split_task)"));
+        assert!(!entry.contains("run_peripheral_manager"));
+    }
+
+    #[test]
     fn keyboard_owns_sleep_management_for_each_transport() {
         for example in [
             "rp2040",
@@ -371,6 +434,7 @@ mod tests {
                 Vec::new(),
                 Vec::new(),
                 None,
+                false,
             );
             assert_eq!(
                 entry.to_string().matches("run_sleep_manager").count(),

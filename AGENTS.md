@@ -29,6 +29,15 @@ Use stable Rust and install `cargo-nextest`. Run scripts from the repository roo
 - `bash scripts/format_all.sh` formats Rust code using nightly rustfmt.
 - `bash .github/ci/check.sh` runs compile and Clippy checks across supported configurations.
 
+When flashing nRF54 devices in this workspace with probe-rs, always include `--disable-double-buffering` in `run` and `download` commands and Cargo runners. This is a user requirement regardless of probe-rs version; do not re-enable double buffering based on earlier successful verification runs. Preserve `--verify` in flashing commands. `attach` does not flash and does not need the double-buffering option.
+
+## Chip Initialization
+
+RMK is a library for building firmware, not a firmware: `main` and chip initialization live in the user's crate (`use_rust`) or in macro-generated code (`use_config`), not in the `rmk` crate.
+
+- Put chip or SoC setup in `rmk-macro/src/codegen/chip/chip_init.rs` and in the `use_rust` examples as direct PAC calls. Do not add a public function to `rmk` for it. Upstream PR #1652 was changed this way by the maintainer.
+- `#[Override(chip_init)]` replaces the whole generated initialization. The YIP macro in `examples/use_config/rmk-yip/macros/src/lib.rs` uses it, so anything upstream adds to the generated initialization, such as enabling the nRF52 instruction cache, must be added to the YIP macro by hand. Confirm it in the disassembly.
+
 ## Coding Rules
 
 - Keep things in one function unless composable or reusable

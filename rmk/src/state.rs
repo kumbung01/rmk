@@ -315,7 +315,7 @@ pub(crate) fn clear_peripheral_pending_release(id: usize) {
 
 /// Latch peripheral `id`'s connected state and broadcast the change.
 #[cfg(feature = "split")]
-pub(crate) fn set_peripheral_connected(id: usize, connected: bool) {
+pub fn set_peripheral_connected(id: usize, connected: bool) {
     let changed = PERIPHERAL_SLOTS.lock(|state| {
         let mut state = state.borrow_mut();
         let Some(slot) = state.slots.get_mut(id) else {

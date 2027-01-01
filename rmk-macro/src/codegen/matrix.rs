@@ -1,6 +1,7 @@
 //! Initialize matrix initialization boilerplate of RMK
 //!
-use quote::quote;
+use quote::{format_ident, quote};
+use rmk_config::DebouncerType;
 use rmk_config::resolved::Hardware;
 use rmk_config::resolved::hardware::{
     BoardConfig, ChipModel, ChipSeries, MatrixConfig, MatrixType,
@@ -11,6 +12,7 @@ use super::chip::gpio::{
     convert_output_pins_to_initializers, get_input_pin_type, get_output_pin_type,
 };
 use super::feature::is_feature_enabled;
+use super::orchestrator::get_debouncer_type;
 
 pub(crate) fn expand_matrix_config(
     hardware: &Hardware,
@@ -28,6 +30,11 @@ pub(crate) fn expand_matrix_config(
             matrix.row_pins.clone().unwrap(),
             matrix.col_pins.clone().unwrap(),
             matrix.row2col,
+            async_matrix,
+        ),
+        MatrixType::Ppi => expand_ppi_matrix_pins(
+            matrix.row_pins.clone().unwrap(),
+            matrix.col_pins.clone().unwrap(),
             async_matrix,
         ),
         MatrixType::DirectPin => expand_matrix_direct_pins(
@@ -85,7 +92,7 @@ pub(crate) fn expand_bootmagic_check(matrix: &MatrixConfig) -> proc_macro2::Toke
     let row = bm.0 as usize;
     let col = bm.1 as usize;
     match matrix.matrix_type {
-        MatrixType::Normal => {
+        MatrixType::Normal | MatrixType::Ppi => {
             let num_rows = matrix.row_pins.as_deref().map_or(0, <[_]>::len);
             let num_cols = matrix.col_pins.as_deref().map_or(0, <[_]>::len);
             if row >= num_rows || col >= num_cols {
@@ -191,5 +198,121 @@ pub(crate) fn expand_matrix_input_output_pins(
             #pin_initialization
             (input_pins, output_pins)
         };
+    }
+}
+
+/// Run the generated `matrix` in a task of its own. A held key wakes the matrix every scan interval, and in the
+/// main task each of those wakes would poll every other runner too.
+pub(crate) fn expand_matrix_task(
+    chip: &ChipModel,
+    matrix: &MatrixConfig,
+    row_offset: usize,
+    col_offset: usize,
+    async_matrix: bool,
+) -> proc_macro2::TokenStream {
+    let input_pin_type = get_input_pin_type(chip, async_matrix);
+    let debouncer_type = get_debouncer_type(matrix);
+    // A task can't be generic, so its signature names the type that the matrix's constructor infers.
+    let matrix_type = match matrix.matrix_type {
+        MatrixType::Normal => {
+            let output_pin_type = get_output_pin_type(chip);
+            let rows = matrix.row_pins.as_deref().map_or(0, <[_]>::len);
+            let cols = matrix.col_pins.as_deref().map_or(0, <[_]>::len);
+            let col2row = !matrix.row2col;
+            quote! {
+                ::rmk::matrix::Matrix<
+                    #input_pin_type, #output_pin_type, #debouncer_type<#rows, #cols>,
+                    #rows, #cols, #col2row, #row_offset, #col_offset,
+                >
+            }
+        }
+        MatrixType::Ppi => {
+            let rows = matrix.row_pins.as_deref().map_or(0, <[_]>::len);
+            let cols = matrix.col_pins.as_deref().map_or(0, <[_]>::len);
+            quote! {
+                ::rmk::matrix::watched::WatchedMatrix<
+                    ::rmk::matrix::watched::nrf_pwm::PwmMatrixDriver<#rows, #cols>,
+                    #rows, #cols, #row_offset, #col_offset,
+                >
+            }
+        }
+        MatrixType::DirectPin => {
+            let direct_pins = matrix.direct_pins.as_deref().unwrap_or_default();
+            let rows = direct_pins.len();
+            let cols = direct_pins.first().map_or(0, Vec::len);
+            let size = rows * cols;
+            quote! {
+                ::rmk::matrix::direct_pin::DirectPinMatrix<
+                    #input_pin_type, #debouncer_type<#rows, #cols>,
+                    #rows, #cols, #size, #row_offset, #col_offset,
+                >
+            }
+        }
+    };
+    quote! {
+        #[::embassy_executor::task]
+        async fn matrix_task(mut matrix: #matrix_type) -> ! {
+            ::rmk::core_traits::Runnable::run(&mut matrix).await
+        }
+        spawner.spawn(matrix_task(matrix).unwrap());
+    }
+}
+
+/// Initialize the pins of a PPI matrix as `row_pins` and `col_pins`. Its pin wrappers record the pin numbers that
+/// PWM and GPIOTE need.
+pub(crate) fn expand_ppi_matrix_pins(
+    row_pins: Vec<String>,
+    col_pins: Vec<String>,
+    async_matrix: bool,
+) -> proc_macro2::TokenStream {
+    // keyboard.toml validation checks the chip; Cargo features are only known here.
+    assert!(
+        async_matrix,
+        "matrix_type = \"ppi\" needs the `async_matrix` feature"
+    );
+    let rows = row_pins.iter().map(|pin| format_ident!("{pin}"));
+    let cols = col_pins.iter().map(|pin| format_ident!("{pin}"));
+    quote! {
+        let (mut row_pins, mut col_pins) = (
+            [#(::rmk::matrix::watched::nrf_pwm::PwmInputPin::new(p.#rows, Irqs)),*],
+            [#(::rmk::matrix::watched::nrf_pwm::PwmOutputPin::new(p.#cols)),*],
+        );
+    }
+}
+
+/// Construct a PPI matrix from `row_pins` and `col_pins`, on RTC2, PWM0, TIMER1 to TIMER4 and the channels the
+/// matrix's `ppi` table lists (or the defaults).
+pub(crate) fn expand_ppi_matrix_new(
+    matrix: &MatrixConfig,
+    rows: proc_macro2::TokenStream,
+    cols: proc_macro2::TokenStream,
+    row_offset: usize,
+    col_offset: usize,
+) -> proc_macro2::TokenStream {
+    let ppi = matrix.ppi.clone().unwrap_or_default();
+    let ppi_channels = ppi.ppi_channels.iter().map(|id| format_ident!("PPI_CH{id}"));
+    let ppi_groups = ppi.ppi_groups.iter().map(|id| format_ident!("PPI_GROUP{id}"));
+    let gpiote_channels = ppi
+        .gpiote_channels
+        .iter()
+        .map(|id| format_ident!("GPIOTE_CH{id}"));
+    let new = match matrix.debouncer {
+        DebouncerType::Fast => quote!(new_fast),
+        DebouncerType::Default => quote!(new),
+    };
+    quote! {
+        let mut matrix = ::rmk::matrix::watched::WatchedMatrix::<_, #rows, #cols, #row_offset, #col_offset>::#new(
+            ::rmk::matrix::watched::nrf_pwm::PwmMatrixDriver::new(
+                row_pins,
+                col_pins,
+                p.RTC2,
+                p.PWM0,
+                (p.TIMER1, p.TIMER2, p.TIMER3, p.TIMER4),
+                [#(::rmk::matrix::watched::nrf_pwm::PpiChannel::new(p.#ppi_channels)),*],
+                [#(::rmk::matrix::watched::nrf_pwm::PpiGroup::new(p.#ppi_groups)),*],
+                [#(::rmk::matrix::watched::nrf_pwm::GpioteChannel::new(p.#gpiote_channels)),*],
+                Irqs,
+            ),
+        );
     }
 }

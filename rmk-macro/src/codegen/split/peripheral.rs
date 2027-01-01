@@ -30,6 +30,7 @@ use crate::codegen::input_device::pmw3610::expand_pmw3610_device;
 use crate::codegen::keyboard_config::{expand_device_config, read_keyboard_toml_config};
 use crate::codegen::matrix::{
     expand_bootmagic_check, expand_matrix_direct_pins, expand_matrix_input_output_pins,
+    expand_matrix_task, expand_ppi_matrix_new, expand_ppi_matrix_pins,
 };
 use crate::codegen::orchestrator::get_debouncer_type;
 use crate::codegen::registered_processor::expand_registered_processor_init;
@@ -54,9 +55,12 @@ pub(crate) fn parse_split_peripheral_mod(
     }
 
     let toml_config = read_keyboard_toml_config();
-    let mut hardware = toml_config
-        .hardware()
-        .expect("failed to resolve hardware config");
+    let mut hardware = if crate::codegen::override_helper::split_override(&item_mod).is_some() {
+        toml_config.hardware_with_split_override()
+    } else {
+        toml_config.hardware()
+    }
+    .expect("failed to resolve hardware config");
     let identity = toml_config
         .identity()
         .expect("failed to resolve identity config");
@@ -82,7 +86,7 @@ pub(crate) fn parse_split_peripheral_mod(
             use esp_backtrace as _;
             ::esp_bootloader_esp_idf::esp_app_desc!();
             #[esp_rtos::main]
-            async fn main(_s: ::embassy_executor::Spawner)
+            async fn main(spawner: ::embassy_executor::Spawner)
         }
     } else {
         quote! {
@@ -414,6 +418,26 @@ fn expand_split_peripheral(
                 let mut matrix = ::rmk::matrix::Matrix::<_, _, _, #num_row, #num_col, #col2row>::new(row_pins, col_pins, debouncer);
             });
         }
+        MatrixType::Ppi => {
+            matrix_config.extend(expand_ppi_matrix_pins(
+                peripheral_config
+                    .matrix
+                    .row_pins
+                    .clone()
+                    .expect("split.peripheral.matrix.row_pins is required"),
+                peripheral_config
+                    .matrix
+                    .col_pins
+                    .clone()
+                    .expect("split.peripheral.matrix.col_pins is required"),
+                async_matrix,
+            ));
+            let matrix_new = expand_ppi_matrix_new(&peripheral_config.matrix, quote!(#row), quote!(#col), 0, 0);
+            matrix_config.extend(quote! {
+                #bootmagic
+                #matrix_new
+            });
+        }
         MatrixType::DirectPin => {
             matrix_config.extend(expand_matrix_direct_pins(
                 chip,
@@ -465,12 +489,14 @@ fn expand_split_peripheral(
         chip,
         split_config,
         peripheral_config,
+        async_matrix,
         devices,
         processors,
         registered_processors,
         watchdog_task,
         usb_task_future,
         dfu_task,
+        crate::codegen::override_helper::split_override(&item_mod),
     );
 
     let main_function = quote! {
@@ -494,24 +520,28 @@ fn expand_split_peripheral_entry(
     chip: &ChipModel,
     split_config: &SplitConfig,
     peripheral_config: &SplitBoardConfig,
+    async_matrix: bool,
     devices: Vec<TokenStream2>,
     processors: Vec<TokenStream2>,
     registered_processors: Vec<TokenStream2>,
     watchdog_task: Option<TokenStream2>,
     usb_task_future: Option<TokenStream2>,
     dfu_task: Option<TokenStream2>,
+    split_override: Option<TokenStream2>,
 ) -> TokenStream2 {
-    // Add matrix to devices, and run all devices
+    let matrix_task = expand_matrix_task(chip, &peripheral_config.matrix, 0, 0, async_matrix);
+    // Run all devices but the matrix, which has its own task
     let mut devs = devices.clone();
-    devs.push(quote! {matrix});
     if split_config.connection == SplitConnection::Ble {
         devs.push(quote! {storage});
     }
-    let device_task = quote! {
-        ::rmk::run_all! (
-            #(#devs),*
-        )
-    };
+    let device_task = (!devs.is_empty()).then(|| {
+        quote! {
+            ::rmk::run_all! (
+                #(#devs),*
+            )
+        }
+    });
 
     // Create processor task if there are processors
     let processor_task = (!processors.is_empty()).then(|| {
@@ -522,8 +552,13 @@ fn expand_split_peripheral_entry(
         }
     });
 
-    let mut tasks = vec![device_task];
+    let mut tasks: Vec<_> = device_task.into_iter().collect();
     let serial_init = match split_config.connection {
+        _ if split_override.is_some() => {
+            tasks.push(quote! { ::rmk::split::require_split_task(split_task) });
+            tasks.extend(processor_task);
+            split_override.unwrap()
+        }
         SplitConnection::Ble => {
             let peripheral_run = quote! {
                 ::rmk::split::peripheral::run_rmk_split_peripheral(
@@ -562,6 +597,7 @@ fn expand_split_peripheral_entry(
 
     let run_rmk_peripheral = join_all_tasks(tasks);
     quote! {
+        #matrix_task
         #serial_init
         #run_rmk_peripheral
     }
@@ -683,6 +719,44 @@ joystick = [
         let events = config.build_constants(&["split", "_ble"]).unwrap().events;
         let pointing = events.iter().find(|event| event.name == "pointing");
         assert_eq!(pointing.unwrap().subs, 6); // Three joysticks, two base slots and split forwarding.
+    }
+
+    #[test]
+    fn split_override_initializes_and_runs_without_uart_configuration() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../examples/use_config/nrf52840_ble_split/keyboard.toml");
+        let config = rmk_config::KeyboardTomlConfig::new_from_toml_path(&path);
+        let mut hardware = config.hardware().unwrap();
+        let BoardConfig::Split(split) = &mut hardware.board else {
+            panic!("split fixture");
+        };
+        split.connection = SplitConnection::Serial;
+        split.central.ble_addr = None;
+        for peripheral in &mut split.peripheral {
+            peripheral.ble_addr = None;
+        }
+        let BoardConfig::Split(split) = &hardware.board else {
+            panic!("split fixture");
+        };
+        let entry = expand_split_peripheral_entry(
+            0,
+            &hardware.chip,
+            split,
+            &split.peripheral[0],
+            false,
+            vec![],
+            vec![],
+            vec![],
+            None,
+            None,
+            None,
+            Some(quote! { let split_task = yip_init(); }),
+        )
+        .to_string();
+        assert!(entry.contains("yip_init"));
+        assert!(entry.contains("require_split_task (split_task)"));
+        assert!(!entry.contains("run_rmk_split_peripheral"));
+        assert!(!entry.contains("BufferedUart"));
     }
 
     #[test]

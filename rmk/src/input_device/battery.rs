@@ -96,7 +96,13 @@ impl BatteryProcessor {
         let (divider_measured, divider_total) = self.adc_divider?;
 
         let battery_mv = u64::from(val) * u64::from(divider_total.get()) / u64::from(divider_measured.get());
-        Some((battery_mv.saturating_sub(3600) / 6).min(100) as u8)
+        // A lithium cell drops quickly below 3.6 V, so the last 10% covers 3.3 V to 3.6 V.
+        let percent = if battery_mv < 3600 {
+            battery_mv.saturating_sub(3300) / 30
+        } else {
+            10 + (battery_mv - 3600) * 3 / 20
+        };
+        Some(percent.min(100) as u8)
     }
 
     async fn on_battery_adc_event(&mut self, event: BatteryAdcEvent) {
@@ -107,12 +113,7 @@ impl BatteryProcessor {
             return;
         };
         let charge_state = match self.battery_status {
-            // Skip ADC updates while charging
-            BatteryStatus::Available {
-                charge_state: ChargeState::Charging,
-                ..
-            } => return,
-            // Not charging: publish if the percentage changed.
+            // Publish only when the percentage changed. Charging raises the reading, so it runs high until charging ends.
             BatteryStatus::Available { level, .. } if level == Some(battery_percent) => return,
             BatteryStatus::Available { charge_state, .. } => charge_state,
             // First ADC reading: transition from Unavailable.
@@ -129,11 +130,6 @@ impl BatteryProcessor {
         info!("Charging state changed: {:?}", charging);
 
         let level = match self.battery_status {
-            // ADC updates pause during charging, so refresh the level when charging ends.
-            BatteryStatus::Available {
-                charge_state: ChargeState::Charging,
-                ..
-            } if !charging => None,
             BatteryStatus::Available { level, .. } => level,
             BatteryStatus::Unavailable => None,
         };
@@ -157,7 +153,7 @@ mod tests {
 
     use super::{BatteryProcessor, ChargingStateReader};
     use crate::core_traits::Runnable;
-    use crate::event::{BatteryStatusEvent, StateEvent};
+    use crate::event::{BatteryAdcEvent, BatteryStatusEvent, ChargingStateEvent, StateEvent};
     use crate::processor::builtin::battery_led::BatteryLedProcessor;
     use crate::test_support::test_block_on;
 
@@ -176,15 +172,33 @@ mod tests {
     #[test]
     fn valid_adc_reading_can_report_zero_percent() {
         let processor = const { BatteryProcessor::new(1, 1) };
-        assert_eq!(processor.get_battery_percent(3600), Some(0));
+        assert_eq!(processor.get_battery_percent(3300), Some(0));
+    }
+
+    #[test]
+    fn percent_follows_the_cell_voltage() {
+        let processor = const { BatteryProcessor::new(1, 1) };
+        for (mv, percent) in [
+            (0, 0),
+            (3329, 0),
+            (3500, 6),
+            (3599, 9),
+            (3600, 10),
+            (3800, 40),
+            (4199, 99),
+            (4200, 100),
+            (4300, 100),
+        ] {
+            assert_eq!(processor.get_battery_percent(mv), Some(percent), "{mv} mV");
+        }
     }
 
     #[test]
     fn adc_divider_scales_voltage() {
-        assert_eq!(BatteryProcessor::new(1, 5).get_battery_percent(800), Some(66));
+        assert_eq!(BatteryProcessor::new(1, 5).get_battery_percent(800), Some(70));
         assert_eq!(
             BatteryProcessor::new(u32::MAX, u32::MAX).get_battery_percent(4000),
-            Some(66)
+            Some(70)
         );
     }
 
@@ -195,6 +209,35 @@ mod tests {
         let event = test_block_on(charging.read_charging_state_event());
         assert!(!event.charging);
         input.done();
+    }
+
+    #[test]
+    fn level_keeps_updating_while_charging() {
+        test_block_on(async {
+            let mut battery = BatteryProcessor::new(1, 1);
+            battery.on_battery_adc_event(BatteryAdcEvent(3900)).await;
+            battery
+                .on_charging_state_event(ChargingStateEvent { charging: true })
+                .await;
+            battery.on_battery_adc_event(BatteryAdcEvent(4080)).await;
+            assert_eq!(
+                battery.battery_status,
+                BatteryStatus::Available {
+                    charge_state: ChargeState::Charging,
+                    level: Some(82),
+                }
+            );
+            battery
+                .on_charging_state_event(ChargingStateEvent { charging: false })
+                .await;
+            assert_eq!(
+                battery.battery_status,
+                BatteryStatus::Available {
+                    charge_state: ChargeState::Discharging,
+                    level: Some(82),
+                }
+            );
+        });
     }
 
     #[test]

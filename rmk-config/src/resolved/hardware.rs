@@ -11,7 +11,7 @@ pub use crate::{
     BleConfig, ChipConfig, CommunicationProtocol, DependencyConfig, DfuTomlConfig, DisplayConfig, DisplayDriver,
     EncoderConfig, EncoderResolution, ExternalFlashDriver, ExternalFlashTomlConfig, I2cConfig, InputDeviceConfig,
     Iqs5xxConfig, Iqs5xxI2cConfig, JoystickConfig, KeyInfo, LightConfig, MatrixConfig, MatrixType, OutputConfig,
-    PinConfig, Pmw33xxConfig, Pmw33xxType, Pmw3610Config, PointingDeviceConfig, SerialConfig, SpiConfig,
+    PinConfig, Pmw33xxConfig, Pmw33xxType, Pmw3610Config, PointingDeviceConfig, PpiConfig, SerialConfig, SpiConfig,
     SplitBoardConfig, SplitConfig,
 };
 
@@ -116,10 +116,27 @@ impl BatteryConfig {
 impl crate::KeyboardTomlConfig {
     /// Resolve hardware configuration from TOML config.
     pub fn hardware(&self) -> Result<Hardware, String> {
+        self.resolve_hardware(false)
+    }
+
+    /// Resolve hardware for a macro-provided split transport. UART port counts
+    /// are not checked; matrix and other hardware checks still apply.
+    pub fn hardware_with_split_override(&self) -> Result<Hardware, String> {
+        if !self
+            .split
+            .as_ref()
+            .is_some_and(|s| s.connection == crate::SplitConnection::Serial)
+        {
+            return Err("Override(split) requires split.connection = \"serial\"".into());
+        }
+        self.resolve_hardware(true)
+    }
+
+    fn resolve_hardware(&self, split_override: bool) -> Result<Hardware, String> {
         let chip = self.get_chip_model()?;
         let chip_config = self.get_chip_config();
         let communication = self.get_communication_config()?;
-        let board = self.get_board_config()?;
+        let board = self.get_board_config(split_override)?;
         board.validate_pointing_ids()?;
         let storage = self.storage.filter(|s| s.enabled).map(|storage_toml| Storage {
             start_addr: storage_toml.start_addr.unwrap_or(0),

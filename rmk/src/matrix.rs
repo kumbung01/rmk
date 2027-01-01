@@ -13,11 +13,14 @@ use crate::input_device::InputDevice;
 pub mod bidirectional_matrix;
 pub mod direct_pin;
 pub mod hc595_matrix;
+#[cfg(feature = "async_matrix")]
+pub mod watched;
 
 fn wait_output_settle() {
     #[cfg(cortex_m)]
     if const { embassy_time::TICK_HZ < 1_000_000 } {
-        cortex_m::asm::delay(320);
+        // `delay` runs its argument as loop iterations of at least 3 cycles on Cortex-M4: 5 us at 64 MHz.
+        cortex_m::asm::delay(107);
         return;
     }
     embassy_time::block_for(Duration::from_micros(5));
