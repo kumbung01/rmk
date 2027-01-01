@@ -1,6 +1,6 @@
 #![no_std]
 
-//! Compact keyboard status and a WPM-driven horizontal rocket animation.
+//! Compact keyboard status and a spaceship that flies faster with WPM.
 
 use core::convert::Infallible;
 use core::ops::Range;
@@ -225,8 +225,8 @@ fn number(value: u8, percent: bool, bytes: &mut [u8; 4]) -> &[u8] {
     &bytes[start..]
 }
 
-/// Per frame, the 40 columns of each of the three pages the rocket spans.
-const ROCKETS: &[u8; 4 * 32 * 3 * 40] = include_bytes!(concat!(env!("OUT_DIR"), "/rockets.bin"));
+/// Per frame, the 40 columns of each of the three pages the ship spans.
+const SHIPS: &[u8; 4 * 32 * 3 * 40] = include_bytes!(concat!(env!("OUT_DIR"), "/ships.bin"));
 const STARS: [(usize, usize); 10] = [
     (7, 24),
     (38, 33),
@@ -369,7 +369,7 @@ impl DongleRenderer {
             let frame = ((self.motion_wpm / 50) * 32 + self.last_tick.unwrap_or(0) % 32) as usize;
             if (4..7).contains(&row) {
                 let start = (frame * 3 + row - 4) * 40;
-                for (col, &bits) in ROCKETS[start..start + 40].iter().enumerate() {
+                for (col, &bits) in SHIPS[start..start + 40].iter().enumerate() {
                     let x = (left + col as i32) as usize;
                     if let Some(byte) = page.bytes.get_mut(x.wrapping_sub(left_edge)) {
                         *byte |= bits;

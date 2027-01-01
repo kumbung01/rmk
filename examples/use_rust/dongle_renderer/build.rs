@@ -1,64 +1,71 @@
 use std::path::PathBuf;
 use std::{env, fs};
 
+const WIDTH: usize = 40;
+const HEIGHT: usize = 24;
+
+/// Draws every frame of the ship: 32 animation phases for each of the four flame lengths.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    let mut assets = Vec::new();
-    // Project a side view. X is the nose-to-tail axis in every roll phase.
-    let radii = [
-        2, 3, 3, 2, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 3, 3, 2, 2, 1, 1, 0,
-    ];
+    println!("cargo:rerun-if-changed=ships");
+    let ship = if env::var_os("CARGO_FEATURE_RETRO_ROCKET").is_some() {
+        "ships/retro_rocket.txt"
+    } else {
+        "ships/fighter.txt"
+    };
+    let art = fs::read_to_string(ship).unwrap();
+    let mut frames = Vec::new();
     for thrust in 0..4 {
         for phase in 0..32 {
-            let angle = std::f64::consts::TAU * f64::from(phase) / 32.0;
-            // Page-order bytes like the panel's. The rocket's axis is display row 43, 11 below the top of page 4.
-            let mut pixels = [0u8; 3 * 40];
-            let mut plot = |x: usize, y: i32, on: bool| {
-                let row = (11 + y) as usize;
-                let byte = &mut pixels[row / 8 * 40 + x];
-                let bit = 1 << (row % 8);
-                if on {
-                    *byte |= bit;
-                } else {
-                    *byte &= !bit;
+            // The ship hovers up and down by one pixel.
+            let hover = usize::from(phase % 16 >= 8);
+            // Page-order bytes like the panel's.
+            let mut pixels = [0u8; HEIGHT / 8 * WIDTH];
+            let mut light = |x: i32, y: i32| {
+                let (x, y) = (x as usize, y as usize);
+                if x < WIDTH && y < HEIGHT {
+                    pixels[y / 8 * WIDTH + x] |= 1 << (y % 8);
                 }
             };
-            for x in (4 - thrust)..9 {
-                let radius = (x + thrust - 4) as i32 / 2;
-                for y in -radius..=radius {
-                    plot(x, y, true);
-                }
-            }
-            for (column, &radius) in radii.iter().enumerate() {
-                for y in -radius..=radius {
-                    plot(9 + column, y, column != 3 || y.abs() == radius);
-                }
-            }
-            for fin in 0..3 {
-                let (side, depth) = (angle + std::f64::consts::TAU * fin as f64 / 3.0).sin_cos();
-                for x in 8..20 {
-                    let outer = ((20 - x) as f64 * 0.5 + 3.5) * side;
-                    let inner = 3.0 * side;
-                    for y in inner.min(outer).round() as i32..=inner.max(outer).round() as i32 {
-                        plot(x, y, true);
-                    }
-                    if depth > 0.0 {
-                        plot(x, inner.round() as i32, false);
+            for (y, line) in art.lines().enumerate() {
+                for (x, pixel) in line.chars().enumerate() {
+                    let (x, y) = (x as i32, (y + hover) as i32);
+                    match pixel {
+                        '#' => light(x, y),
+                        // Three lights that go dark in turn.
+                        '0'..='2' if phase / 4 % 4 != pixel as i32 - '0' as i32 => light(x, y),
+                        '@' => flame(thrust, phase, |dx, dy| light(x - dx, y + dy)),
+                        _ => (),
                     }
                 }
             }
-            if angle.cos() > 0.0 {
-                let window_y = (angle.sin() * 4.0).round() as i32;
-                for x in 23..26 {
-                    plot(x, window_y, false);
-                }
-            }
-            assets.extend_from_slice(&pixels);
+            frames.extend_from_slice(&pixels);
         }
     }
-    fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("rockets.bin"),
-        assets,
-    )
-    .unwrap();
+    fs::write(PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("ships.bin"), frames).unwrap();
+}
+
+/// Lights a flickering flame by its distance behind the nozzle and its height.
+fn flame(thrust: i32, phase: i32, mut light: impl FnMut(i32, i32)) {
+    let flicker = [0, 1, 0, 2, 1, 0, 2, 0][phase as usize % 8];
+    let length = (3 * (thrust + 1) - flicker).max(2);
+    for x in 0..length {
+        let along = f64::from(x) / f64::from(length);
+        let half = 2.3 * (1.0 - along.powf(1.6));
+        for y in -2i32..=2 {
+            let core = f64::from(y.abs()) <= half * 0.5 && along < 0.6;
+            let edge = f64::from(y.abs()) <= half + 0.3 && (x + y + phase) % 2 == 0;
+            if core || edge {
+                light(x, y);
+            }
+        }
+    }
+    if thrust > 1 {
+        for spark in 0..2 {
+            light(
+                length + 1 + (phase * 3 + spark * 5) % 4,
+                (phase * 3 + spark * 7) % 5 - 2,
+            );
+        }
+    }
 }

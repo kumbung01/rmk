@@ -2,11 +2,11 @@
 
 A custom RMK renderer for a split keyboard's dongle with a 128x64 SH1106 OLED.
 
-![Status strip above a spinning rocket that speeds up with typing](preview.gif)
+![Status strip above a fighter that speeds up with typing](preview.gif)
 
 *Rendered on a PC by this crate's code, one frame every 33 ms.*
 
-The top of the screen shows the held modifiers (Ctrl, Alt, GUI, Shift), the active layer, the battery level of each half, and Caps Lock and Num Lock. The rocket speeds up with your typing speed.
+The top of the screen shows the held modifiers (Ctrl, Alt, GUI, Shift), the active layer, the battery level of each half, and Caps Lock and Num Lock. The ship speeds up with your typing speed.
 
 To keep drawing from delaying key reports, the renderer:
 
@@ -26,3 +26,15 @@ DisplayProcessor::with_renderer(display, DongleRenderer::default())
     .with_render_interval(interval)
     .with_min_render_interval(interval)
 ```
+
+## Change the ship
+
+The default is the fighter. To build with the retro rocket instead, turn on the `retro_rocket` feature:
+
+```toml
+dongle_renderer = { path = "../dongle_renderer", features = ["retro_rocket"] }
+```
+
+![The same screen with a round retro rocket](preview-retro.gif)
+
+Each ship is a 40x24 text file in `ships/`, so you can also edit one. `#` is a lit pixel, `0` to `2` are lights that go dark in turn, and `@` is where the flame starts.
