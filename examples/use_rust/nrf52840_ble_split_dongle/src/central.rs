@@ -269,12 +269,14 @@ async fn main(spawner: Spawner) {
                 cols: 7,
                 row_offset: 4,
                 col_offset: 0,
+                display_state: false,
             },
             PeripheralMatrixConfig {
                 rows: 4,
                 cols: 7,
                 row_offset: 4,
                 col_offset: 0,
+                display_state: false,
             },
         ],
     )

@@ -1461,6 +1461,7 @@ mod test {
                 cols: 2,
                 row_offset: 0,
                 col_offset: 1,
+                display_state: false,
             };
             assert_eq!(keymap.next_pressed_in_peripheral(right_half), Some((1, 2)));
         }
@@ -1485,6 +1486,7 @@ mod test {
                 cols: 2,
                 row_offset: 0,
                 col_offset: 1,
+                display_state: false,
             };
             assert_eq!(keymap.next_pressed_in_peripheral(right_half), None);
         }

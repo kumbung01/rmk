@@ -526,6 +526,8 @@ ble_addr = [0x7e, 0xfe, 0x73, 0x9e, 0x66, 0xe3]
 firmware = "./peripheral.bin"
 # "MatchHash" (default) flashes only when the peripheral's firmware differs; "force" flashes at every start
 update_policy = "MatchHash"
+# Whether the central sends WPM and modifiers to this peripheral. Defaults to true if it has `[split.peripheral.display]`
+display_state = true
 
 # Optional battery measurement for this peripheral, using an external divider.
 [split.peripheral.battery]

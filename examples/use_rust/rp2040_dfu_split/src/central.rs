@@ -142,6 +142,7 @@ async fn main(_spawner: Spawner) {
                 cols: 1,
                 row_offset: 2,
                 col_offset: 2,
+                display_state: false,
             },
             rmk::split::central::UpdatePolicy::MatchHash,
         ),

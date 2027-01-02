@@ -93,12 +93,14 @@ pub(crate) fn rmk_entry_select(
                 let cols = p.cols as u8;
                 let row_offset = p.row_offset as u8;
                 let col_offset = p.col_offset as u8;
+                let display_state = p.receives_display_state();
                 quote! {
                     ::rmk::split::PeripheralMatrixConfig {
                         rows: #rows,
                         cols: #cols,
                         row_offset: #row_offset,
                         col_offset: #col_offset,
+                        display_state: #display_state,
                     }
                 }
             });
@@ -156,6 +158,7 @@ pub(crate) fn rmk_entry_select(
                             let col = p.cols as u8;
                             let row_offset = p.row_offset as u8;
                             let col_offset = p.col_offset as u8;
+                            let display_state = p.receives_display_state();
                             let uart_instance =
                                 format_ident!(
                             "{}",
@@ -186,6 +189,7 @@ pub(crate) fn rmk_entry_select(
                                         cols: #col,
                                         row_offset: #row_offset,
                                         col_offset: #col_offset,
+                                        display_state: #display_state,
                                     },
                                     #policy
                                 )

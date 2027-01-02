@@ -23,14 +23,16 @@ pub mod serial;
 /// Maximum size of a split message
 pub const SPLIT_MESSAGE_MAX_SIZE: usize = SplitMessage::POSTCARD_MAX_SIZE + 4;
 
-/// The rectangular region of the central's keymap covered by one split
-/// peripheral: its matrix size, and where it sits.
+/// What the central knows about one split peripheral: the rectangular region of
+/// the keymap it covers, and the state it needs.
 #[derive(Debug, Clone, Copy)]
 pub struct PeripheralMatrixConfig {
     pub rows: u8,
     pub cols: u8,
     pub row_offset: u8,
     pub col_offset: u8,
+    /// Whether the central sends this peripheral the state only displays show: WPM and modifiers.
+    pub display_state: bool,
 }
 
 /// Message used from central & peripheral communication

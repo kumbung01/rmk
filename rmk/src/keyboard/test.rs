@@ -1445,6 +1445,7 @@ fn peripheral_disconnect_publishes_releases_for_its_held_keys() {
             cols: 7,
             row_offset: 0,
             col_offset: 7,
+            display_state: false,
         },
     );
     set_peripheral_connected(0, true);
@@ -1492,6 +1493,7 @@ fn disconnect_before_run_keyboard_still_releases_held_keys() {
             cols: 7,
             row_offset: 0,
             col_offset: 7,
+            display_state: false,
         },
     );
     // Simulate a peripheral connecting and disconnecting before `run_keyboard()` is polled.

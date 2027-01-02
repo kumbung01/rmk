@@ -393,7 +393,7 @@ rmk::dfu::set_firmware_update_data(0, PERIPHERAL_FW, rmk::crc32::crc32(PERIPHERA
 run_peripheral_manager(
     0,
     uart_receiver,
-    PeripheralMatrixConfig { rows: 2, cols: 1, row_offset: 2, col_offset: 2 },
+    PeripheralMatrixConfig { rows: 2, cols: 1, row_offset: 2, col_offset: 2, display_state: false },
     rmk::split::central::UpdatePolicy::MatchHash,
 ),
 ```

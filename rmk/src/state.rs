@@ -271,6 +271,7 @@ static PERIPHERAL_SLOTS: Mutex<RawMutex, RefCell<PeripheralSlots>> = Mutex::new(
                 cols: 0,
                 row_offset: 0,
                 col_offset: 0,
+                display_state: false,
             },
         }
     }; crate::NUM_SPLIT_PERIPHERALS],

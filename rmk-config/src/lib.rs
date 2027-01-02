@@ -1292,6 +1292,16 @@ pub struct SplitBoardConfig {
     /// DFU update policy for this peripheral. `"match_hash"` (default) only
     /// flashes when the firmware differs; `"force"` always flashes.
     pub update_policy: Option<UpdatePolicy>,
+    /// Whether the central sends this peripheral the state only displays show:
+    /// WPM and modifiers. Defaults to whether the peripheral has a `display`.
+    pub display_state: Option<bool>,
+}
+
+impl SplitBoardConfig {
+    /// `display_state`, or its default.
+    pub fn receives_display_state(&self) -> bool {
+        self.display_state.unwrap_or(self.display.is_some())
+    }
 }
 
 /// Serial port config
@@ -1861,5 +1871,28 @@ subs = 5
         assert_eq!(config.event.keyboard.channel_size, 16);
         assert_eq!(config.event.keyboard.pubs, 4);
         assert_eq!(config.event.keyboard.subs, 5);
+    }
+
+    #[test]
+    fn display_state_follows_the_display_unless_set() {
+        let board = |toml: &str| {
+            let geometry =
+                "rows = 1\ncols = 1\nrow_offset = 0\ncol_offset = 0\nmatrix = { matrix_type = \"normal\" }\n";
+            toml::from_str::<SplitBoardConfig>(&format!("{geometry}{toml}")).unwrap()
+        };
+        let display = r#"
+            [display]
+            driver = "sh1106"
+            size = "128x64"
+            [display.protocol.i2c]
+            instance = "TWISPI0"
+            scl = "P0_20"
+            sda = "P0_17"
+            address = 60
+        "#;
+        assert!(!board("").receives_display_state());
+        assert!(board(display).receives_display_state());
+        assert!(board("display_state = true").receives_display_state());
+        assert!(!board(&format!("display_state = false\n{display}")).receives_display_state());
     }
 }

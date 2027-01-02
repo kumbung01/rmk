@@ -64,6 +64,8 @@ Note that each board's region (`rows`/`cols` plus `row_offset`/`col_offset`) mus
 
 The central tracks which of a peripheral's keys are held. When a BLE peripheral disconnects, the central releases them, so a held layer or modifier key doesn't stay active. A serial central can't detect an unplugged cable, so it doesn't release them.
 
+The central sends WPM and modifiers only to peripherals with a `[split.peripheral.display]` section. If a peripheral uses them without that section, for example in a display or LED processor written in Rust, set `display_state = true` in its `[[split.peripheral]]`. In the Rust API, set `display_state` in its `PeripheralMatrixConfig`.
+
 Each board can configure its [battery ADC](./wireless.md#split-battery-adc-configuration). For [left/right BLE battery reporting](./wireless.md#peripheral-battery-reporting-over-ble-gatt) on a measured pair, set `central_side = "left"` or `"right"` in `[split]`.
 
 ## Split keyboard matrix configuration
@@ -248,6 +250,7 @@ let mut ble_transport = BleTransport::new(
         cols: 1,
         row_offset: 2,
         col_offset: 2,
+        display_state: false,
     }],
 );
 run_all!(matrix, storage, ble_transport, keyboard).await;
@@ -266,6 +269,7 @@ run_peripheral_manager(
         cols: 1,
         row_offset: 2,
         col_offset: 2,
+        display_state: false,
     },
 ),
 ```

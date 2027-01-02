@@ -107,6 +107,18 @@ impl EventSubscriber for core::future::Pending<core::convert::Infallible> {
     }
 }
 
+/// `None` never receives an event.
+impl<S: EventSubscriber> EventSubscriber for Option<S> {
+    type Event = S::Event;
+
+    async fn next_event(&mut self) -> Self::Event {
+        match self {
+            Some(subscriber) => subscriber.next_event().await,
+            None => core::future::pending().await,
+        }
+    }
+}
+
 /// Trait for events that can be published.
 pub trait PublishableEvent: Clone + Send {
     type Publisher: EventPublisher<Event = Self>;

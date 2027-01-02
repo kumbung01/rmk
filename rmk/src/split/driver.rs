@@ -97,9 +97,11 @@ impl<T: SplitReader + SplitWriter> PeripheralManager<T> {
         #[cfg(feature = "_ble")]
         let mut clear_peer_sub = crate::event::ClearPeerEvent::subscriber();
         #[cfg(feature = "display")]
-        let mut wpm_sub = crate::event::WpmEvent::subscriber();
+        let display_state = self.matrix_config.display_state;
         #[cfg(feature = "display")]
-        let mut modifier_sub = crate::event::ModifierEvent::subscriber();
+        let mut wpm_sub = display_state.then(crate::event::WpmEvent::subscriber);
+        #[cfg(feature = "display")]
+        let mut modifier_sub = display_state.then(crate::event::ModifierEvent::subscriber);
         let mut sleep_sub = crate::event::SleepStateEvent::subscriber();
         #[cfg(feature = "dfu_split")]
         let mut dfu_sub = DfuCmdEvent::subscriber();
@@ -251,5 +253,71 @@ mod tests {
         let encoded = postcard::to_slice(&SplitMessage::BatteryStatus(status.into()), &mut buffer).unwrap();
         let decoded: SplitMessage = postcard::from_bytes(encoded).unwrap();
         assert!(matches!(decoded, SplitMessage::BatteryStatus(event) if event.0 == status));
+    }
+
+    #[cfg(feature = "display")]
+    #[test]
+    fn only_peripherals_that_need_display_state_receive_it() {
+        use core::cell::RefCell;
+        use core::future::pending;
+        use std::vec::Vec;
+
+        use embassy_futures::select::select;
+        use embassy_time::Timer;
+        use rmk_types::modifier::ModifierCombination;
+
+        use crate::event::{ActiveLayerEvent, ModifierEvent, WpmEvent, publish_event};
+        use crate::split::PeripheralMatrixConfig;
+        use crate::split::driver::{PeripheralManager, SplitDriverError, SplitReader, SplitWriter};
+
+        struct Sent<'a>(&'a RefCell<Vec<SplitMessage>>);
+
+        impl SplitReader for Sent<'_> {
+            async fn read(&mut self) -> Result<SplitMessage, SplitDriverError> {
+                pending().await
+            }
+        }
+
+        impl SplitWriter for Sent<'_> {
+            async fn write(&mut self, message: &SplitMessage) -> Result<usize, SplitDriverError> {
+                self.0.borrow_mut().push(message.clone());
+                Ok(0)
+            }
+        }
+
+        // State events are only delivered when their value changes.
+        for (display_state, value) in [(false, 1), (true, 2)] {
+            let sent = RefCell::new(Vec::new());
+            let manager = PeripheralManager::new(
+                Sent(&sent),
+                0,
+                PeripheralMatrixConfig {
+                    rows: 1,
+                    cols: 1,
+                    row_offset: 0,
+                    col_offset: 0,
+                    display_state,
+                },
+                #[cfg(feature = "dfu_split")]
+                crate::split::dfu::UpdatePolicy::MatchHash,
+            );
+            crate::test_support::test_block_on(select(manager.run(), async {
+                Timer::after_millis(10).await;
+                publish_event(WpmEvent::new(value));
+                publish_event(ModifierEvent {
+                    modifier: ModifierCombination::LSHIFT,
+                });
+                publish_event(ActiveLayerEvent::new(value as u8));
+                Timer::after_millis(10).await;
+            }));
+
+            let sent = sent.borrow();
+            assert!(sent.iter().any(|m| matches!(m, SplitMessage::Layer(_))));
+            assert_eq!(sent.iter().any(|m| matches!(m, SplitMessage::Wpm(_))), display_state);
+            assert_eq!(
+                sent.iter().any(|m| matches!(m, SplitMessage::Modifier(_))),
+                display_state
+            );
+        }
     }
 }

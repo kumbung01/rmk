@@ -179,6 +179,7 @@ async fn main(spawner: Spawner) {
             cols: 2,
             row_offset: 5,
             col_offset: 0,
+            display_state: false,
         }],
     )
     .with_host_service(&host_service);
