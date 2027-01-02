@@ -60,6 +60,7 @@ mod renderers;
 #[cfg(feature = "oled_async")]
 pub use display_interface_i2c;
 use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_futures::yield_now;
 use embassy_time::{Duration, Instant, Ticker, Timer};
 use embedded_graphics::prelude::*;
 #[cfg(feature = "lcd_async")]
@@ -323,6 +324,9 @@ where
             return;
         }
 
+        // Drawing blocks the executor, so let a ready key report go out first.
+        yield_now().await;
+
         if !self.initialized {
             self.display.init().await;
             self.initialized = true;
@@ -503,6 +507,8 @@ mod tests {
     use core::convert::Infallible;
     use std::vec::Vec;
 
+    use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+    use embassy_sync::signal::Signal;
     use embedded_graphics::pixelcolor::BinaryColor;
     use rmk_types::sleep::SleepState;
 
@@ -578,6 +584,32 @@ mod tests {
                 Timer::after_millis(50).await;
                 assert_eq!(frames.borrow().last(), Some(&false));
             })
+            .await;
+        });
+    }
+
+    #[test]
+    fn a_ready_report_goes_out_before_the_frame_is_drawn() {
+        block_on(async {
+            let frames = RefCell::new(Vec::new());
+            let mut processor = DisplayProcessor::with_renderer(NoDisplay, SleepingFrames(&frames));
+            let report = Signal::<NoopRawMutex, ()>::new();
+            // The joined tasks are polled in this order, with the report writer after the display.
+            select3(
+                async {
+                    Timer::after_millis(100).await;
+                    publish_event(SleepStateEvent::new(SleepState::Sleep));
+                    report.signal(());
+                    core::future::pending::<()>().await
+                },
+                processor.run(),
+                async {
+                    report.wait().await;
+                    assert_eq!(*frames.borrow(), [false], "the frame was drawn first");
+                    Timer::after_millis(50).await;
+                    assert_eq!(*frames.borrow(), [false, true]);
+                },
+            )
             .await;
         });
     }

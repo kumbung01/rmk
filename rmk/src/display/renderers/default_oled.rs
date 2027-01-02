@@ -1,5 +1,6 @@
 use core::fmt::Write as _;
 
+use embassy_futures::yield_now;
 use embedded_graphics::image::{Image, ImageRaw};
 use embedded_graphics::mono_font::MonoTextStyle;
 use embedded_graphics::mono_font::ascii::FONT_5X8;
@@ -83,13 +84,17 @@ impl DisplayRenderer<BinaryColor> for OledRenderer {
         }
         let layout = Layout::from_display(display);
 
-        draw_info_zone(ctx, display, &layout);
+        // Drawing blocks the executor, so let other tasks run between the parts.
+        yield_now().await;
+        draw_info_zone(ctx, display, &layout).await;
+        yield_now().await;
         draw_modifier_zones(ctx, display, &layout);
+        yield_now().await;
         draw_status_zone(ctx, display, &layout);
     }
 }
 
-fn draw_info_zone<D: DrawTarget<Color = BinaryColor>>(ctx: &RenderContext, display: &mut D, layout: &Layout) {
+async fn draw_info_zone<D: DrawTarget<Color = BinaryColor>>(ctx: &RenderContext, display: &mut D, layout: &Layout) {
     let mut lyr: heapless::String<8> = heapless::String::new();
     let mut wpm: heapless::String<8> = heapless::String::new();
 
@@ -99,12 +104,14 @@ fn draw_info_zone<D: DrawTarget<Color = BinaryColor>>(ctx: &RenderContext, displ
             write!(wpm, "WPM:{:03}", ctx.wpm).ok();
 
             Text::new(&wpm, Point::new(2, 8), FONT_STYLE).draw(display).ok();
+            yield_now().await;
             Text::new(&lyr, Point::new(2, 16), FONT_STYLE).draw(display).ok();
         }
         Orientation::Portrait => {
             // Zone 0: only layer + BLE (pinned to top)
             write!(lyr, "L:{}", ctx.layer).ok();
             Text::new(&lyr, Point::new(0, 8), FONT_STYLE).draw(display).ok();
+            yield_now().await;
 
             // Zone 1: WPM centered
             write!(wpm, "{:03}", ctx.wpm).ok();
